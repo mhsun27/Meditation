@@ -11,7 +11,7 @@
 <link rel="preload" as="image" media="(orientation: landscape)" href="assets/img/lamrim/temple.avif" fetchpriority="high">
 <script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="assets/css/style.css">
-<link rel="stylesheet" href="assets/css/lamrim.css">
+<link rel="stylesheet" href="assets/css/lamrim.css?v=4">
 <!-- One local copy of Three.js and the addons used here. Nothing fetches it until Begin. -->
 <script type="importmap">
 {
@@ -65,6 +65,13 @@
       <h1>Lam <i>Rim</i></h1>
       <p class="lr-lede" id="lr-intro"></p>
       <button class="btn lr-begin" id="lr-begin" aria-live="polite">Begin the walk</button>
+      <div id="lr-loading" class="lr-loading" hidden>
+        <div class="lr-loading-line">
+          <span id="lr-phase" role="status">Loading scenery</span>
+          <span class="mono" id="lr-percent" aria-hidden="true">0%</span>
+        </div>
+        <div id="lr-progress" role="progressbar" aria-label="Preparing the walk" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
+      </div>
       <a class="lr-read mono" href="#path">Read the path</a>
     </div>
     <ul class="lr-keys mono">
@@ -115,7 +122,7 @@
   });
 })();
 </script>
-<script type="module" src="assets/js/lamrim-start.js"></script>
+<script type="module" src="assets/js/lamrim-start.js?v=4"></script>
 <script data-goatcounter="https://minghao.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 <script>
 const viewButton = document.getElementById('lr-view');

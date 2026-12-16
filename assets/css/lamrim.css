@@ -14,10 +14,39 @@
 @media (orientation:portrait){
   .lr-stage {background-image:url(../img/lamrim/temple-mobile.avif);background-position:center 40%}
 }
-.lr-start .lr-begin:disabled {opacity:1;cursor:progress;position:relative}
-.lr-start .lr-begin:disabled::after {
-  content:"";position:absolute;bottom:0;left:0;width:var(--loaded,0%);height:3px;background:#ac682b;
-  transition:width .2s ease
+/* Replace the button in place so the reading link remains available. */
+.lr-start .lr-begin[hidden], .lr-loading[hidden] {display:none}
+.lr-loading {
+  display:inline-flex;flex-direction:column;justify-content:center;gap:9px;
+  width:min(266px,58vw);height:54px;vertical-align:middle;margin:36px 24px 0 0;
+  color:#fff6e0;cursor:progress;text-shadow:0 1px 6px #01050b;
+}
+.lr-loading-line {display:flex;align-items:baseline;justify-content:space-between;font:400 21px/1.15 var(--serif)}
+#lr-percent {font-size:12px;color:#ffdc9d;letter-spacing:.02em}
+#lr-progress {height:6px;background:#ffedc444;box-shadow:0 1px 5px #030a1666;border-radius:3px}
+#lr-progress span {
+  display:block;border-radius:inherit;height:100%;background:linear-gradient(90deg,#dca65d,#ffedb8);
+  transform-origin:left;transform:scaleX(var(--fraction,0));transition:transform .21s ease-out;
+  box-shadow:0 0 9px #f2ad5155;overflow:hidden;
+}
+#lr-progress span::after {
+  content:"";display:block;height:100%;background:linear-gradient(90deg,transparent,#fff9dcaa,transparent);
+  animation:lr-progress-light 1.65s linear infinite;
+}
+@keyframes lr-progress-light {from {transform:translateX(-100%)} to {transform:translateX(100%)}}
+@media(max-width:820px), (max-height:550px) {
+  .lr-loading {margin:19px 12px 0 0;height:44px;gap:7px;width:min(215px,59vw)}
+  .lr-loading-line {font-size:18px}
+  #lr-percent {font-size:11px}
+}
+@media(max-width:360px) {
+  .lr-loading {width:55vw;margin-right:6px}
+  .lr-loading-line {font-size:16px}
+  #lr-percent {font-size:10px}
+}
+@media(prefers-reduced-motion:reduce) {
+  #lr-progress span {transition:none}
+  #lr-progress span::after {animation:none}
 }
 .lr-stage canvas {opacity:0;transition:opacity 1s}
 .lr-ready .lr-stage canvas{opacity:1}

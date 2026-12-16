@@ -12,7 +12,7 @@ import { Water } from 'three/addons/objects/Water.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import * as TX from './lamrim-textures.js';
+import * as TX from './lamrim-textures.js?v=4';
 
 // Canvases we paint pixel by pixel stay in ordinary memory; left to the browser they can be
 // moved onto the GPU between frames, which makes painting them many times slower.
@@ -20,10 +20,9 @@ import { interiors } from './lamrim-interiors.js';
 import { artwork, scenery } from './lamrim-art.js';
 const CPU2D = { willReadFrequently: true };
 
-// Let the page draw its "preparing" state once before the world is built. (Pausing more
-// often than this turned out to make the whole build several times slower.)
-await new Promise(function (r) { setTimeout(r, 0); });
 const DATA = window.LAMRIM;
+const prepare = DATA.prepare;
+await prepare(4,'Preparing materials');
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const STATIONS = DATA.stations;
 const byId = {};
@@ -112,12 +111,15 @@ const T = {
   floor: TX.planks({ color: [124, 86, 56], rows: 6 }),
   dark: TX.planks({ color: [66, 40, 28], rows: 8 }),
   boat: TX.planks({ color: [112, 76, 48], rows: 10 }),
+};
+await prepare(8, 'Preparing materials');
+Object.assign(T, {
   stone: TX.stone(),
   earth: TX.earth(),
   wool: TX.cloth([112, 30, 28]),
   shroud: TX.cloth([226, 218, 200]),
   frieze: TX.frieze()
-};
+});
 function surface(t, opts, repeat) {
   const m = new THREE.MeshStandardMaterial(Object.assign({ map: t.map, normalMap: t.normalMap, roughness: 0.9 }, opts || {}));
   return m;
@@ -315,7 +317,9 @@ function wall(a, b, opts) {
   }
 }
 // The renderer and procedural materials can be built while the images download.
+await prepare(12, 'Loading scenery');
 const art = artwork(await DATA.images);
+await prepare(15, 'Growing the forest');
 delete DATA.images;
 const friezeMat = new THREE.MeshStandardMaterial({ map: T.frieze, roughness: 0.7 });
 if (art[2]) {
@@ -685,8 +689,7 @@ const lantern = pointLight(0xffa860, 3.2, 14, 1.75, 2.45, 13.1);
 // ---------------------------------------------------------------------------
 // 2. The triangle room (lesser scope): coffin, fire, robe
 // ---------------------------------------------------------------------------
-// Allow the browser to paint loading feedback between the main construction steps.
-await new Promise(resolve => setTimeout(resolve, 0));
+await prepare(19, 'Building the rooms');
 const rooms=interiors({scene,mesh,shade,glow,art,T,M,softDot,seeded,low:COARSE,pointLight,canvasTexture});
 const tri = [[-1.2, 11.7], [1.2, 11.7], [6, 3], [-6, 3]];
 region(tri);
@@ -1138,6 +1141,7 @@ const figurines = [];
 })();
 
 // ---------------------------------------------------------------------------
+await prepare(24, 'Building the rooms');
 // 5. Hexagon (great scope): the hall of the six perfections
 // A tall six-sided hall around four red pillars that hold up a lantern roof; sun falls
 // through its high windows onto the incense at the centre. One perfection stands by
@@ -1874,6 +1878,7 @@ rooms.threshold();
 region(rect(-0.75, 0.75, -49.6, -47.9), 'X');
 
 // ---------------------------------------------------------------------------
+await prepare(29, 'Planting the garden');
 // 7. Courtyard: open sky, warm stone, the sound of water
 // A monastery courtyard in late-morning sun: a cloister of red pillars on all four
 // sides under a whitewashed upper storey with a maroon parapet, flowering trees in
@@ -2342,275 +2347,100 @@ scene.add(avatar);
 avatar.visible = false;
 
 // ---------------------------------------------------------------------------
-// Outside the hallway windows: a real place in the same late sun. Through each window,
-// something loved, sped through the years until it wears out, and then (as the custom
-// goes) put back as it was: friends at a garden table, a house and a new car, a city
-// down the canal, and, in the last window, your own reflection on the glass.
-// ---------------------------------------------------------------------------
+// Each opening looks onto its own scene. Project the view from the eye through the
+// aperture to a virtual plane behind the wall, so the image stays put as we walk.
+// The frames, sill, lamps, reflection and falling petals are independent 3D objects.
 const outside = new THREE.Group();
 outside.userData.noCull = true;
 scene.add(outside);
-function outMat(color, opts) {
-  // outdoor surfaces: no indoor fog, and a little skylight of their own
-  return new THREE.MeshStandardMaterial(Object.assign({ color: color, emissive: color, emissiveIntensity: 0.22, roughness: 0.85, fog: false }, opts || {}));
+const views = WIN.z.map((z,i) => {
+  const fallback = rooms.garden || art[0];
+  const uniforms = {
+    early: {value:fallback}, late: {value:fallback},
+    age: {value:0}, change: {value:0},
+    depth: {value:[.36,.54,.52,.64][i]},
+    framing: {value:new THREE.Vector4(...[
+      [1.55,1.80,.102,.044], [1.80,1.94,.048,.02],
+      [1.98,1.98,-.025,.025], [1.84,1.96,-.018,.02]
+    ][i])}
+  };
+  const material = new THREE.ShaderMaterial({
+    uniforms, transparent:true, depthWrite:false,
+    vertexShader:`
+      varying vec2 aperture;
+      varying vec3 sight;
+      void main(){
+        aperture = position.xy;
+        vec4 world = modelMatrix * vec4(position,1.);
+        sight = world.xyz - cameraPosition;
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }`,
+    fragmentShader:`
+      uniform sampler2D early, late;
+      uniform float depth, age, change;
+      uniform vec4 framing;
+      varying vec2 aperture;
+      varying vec3 sight;
+      void main(){
+        vec2 slope = vec2(-sight.z,sight.y)/max(.1,-sight.x);
+        vec2 p = (aperture + slope*depth)/(framing.xy*(1.+depth/2.1)) + framing.zw;
+        // Ease into the outer margin on grazing views, avoiding a hard texture seam.
+        vec2 edge = max(abs(p)-.455,0.);
+        p = sign(p)*(min(abs(p),.455)+edge/(1.+22.6*edge))+.5;
+        vec3 original = texture2D(early,p).rgb;
+        vec3 after = texture2D(late,p).rgb;
+        vec3 light = mix(original,after,change);
+        float value = dot(light,vec3(.2126,.7152,.0722));
+        vec3 evening = mix(light,vec3(value),.39)*vec3(.72,.87,1.03);
+        evening = mix(evening,vec3(.39,.46,.52),.24*smoothstep(.18,.88,p.y));
+        vec3 radiance = mix(light*vec3(1.14,1.05,.94),evening,age);
+        gl_FragColor = vec4(radiance*1.20+vec3(.004,.004,.006),1.);
+      }`
+  });
+  const opening=mesh(new THREE.PlaneGeometry(1.27,1.68),material,-2.107,1.65,z,outside);
+  opening.rotation.y=Math.PI/2;
+  opening.renderOrder=-4;
+  return uniforms;
+});
+
+// Keep the original image until its matching later version is ready. The two
+// versions share the projection, so there is no movement in the lattice.
+export function setHallViews(images, later=false) {
+  artwork(images).forEach((texture,i) => {
+    if (!texture) return;
+    const u=views[i];
+    if (!later) u.early.value=texture;
+    u.late.value=texture;
+  });
 }
-function om(geo, mat, x, y, z, parent) { const m = mesh(geo, mat, x, y, z, parent || outside); m.castShadow = true; m.receiveShadow = true; return m; }
-const ages = [0, 0, 0, 0];
 
-// The ground: a lawn by the wall, gravel, a stone-edged canal and its far bank.
-(function ground() {
-  const lawn = outMat(0x667135, { emissiveIntensity:.095, map: T.earth.map, normalMap: T.earth.normalMap });
-  [[-7.85, 11.5, -.43, 6.66], [-4.95, 5.7, -7.7, 4.8], [-4.0, 3.8, -4.3, 2.0]].forEach(function (p) {
-    const g = om(new THREE.PlaneGeometry(p[1], p[3]), lawn, p[0], -0.005, p[2]); g.rotation.x = -Math.PI / 2; g.castShadow = false;
+const windowPetals = (function(){
+  const random=seeded(598);
+  const geometry=new THREE.SphereGeometry(1,7,5);
+  const material=new THREE.MeshBasicMaterial({color:0xffd3cc,fog:false});
+  const cloud=new THREE.InstancedMesh(geometry,material,18);
+  const pose=new THREE.Object3D();
+  const paths=Array.from({length:cloud.count},(_,i)=>{
+    cloud.setColorAt(i,new THREE.Color().setHSL(.965+random()*.03,.7,.74+random()*.25));
+    return {x:-2.04-random()*.05, z:WIN.z[3]+(random()-.5)*1.35, phase:random(), rate:.055+random()*.073, r:.005+random()*.005};
   });
-  // The foreground opens onto the river in the valley below.
-  // Small clumps of golden grasses and flowers on both banks, in one draw call.
-  const r=seeded(927),verts=[],colors=[];
-  const blade=(x,z,h,w,dx,dz,tint)=>{
-    verts.push(x-w,-.006,z-w*.46, x+w,-.006,z+w*.46, x+dx,h,z+dz);
-    for(const k of [.21,.35,1])colors.push(tint.r*k,tint.g*k,tint.b*k);
+  cloud.frustumCulled=false;
+  outside.add(cloud);
+  return t=>{
+    paths.forEach((p,i)=>{
+      const v=(p.phase+t*p.rate)%1, angle=6.28*(p.phase+1.6*v);
+      pose.position.set(p.x,2.56-1.84*v,p.z+.076*Math.sin(angle)+.08*v);
+      pose.rotation.set(1.2*angle,.8*angle,angle);
+      pose.scale.set(p.r,.5*p.r,.15*p.r);
+      pose.updateMatrix();
+      cloud.setMatrixAt(i,pose.matrix);
+    });
+    cloud.instanceMatrix.needsUpdate=true;
   };
-  const col=new THREE.Color();
-  for(let i=0;i<(COARSE?950:2580);i++){
-    const x=-2.19-r()*12.3,z=-8.68+r()*11.3;
-    if(x< -13.6 || (z< -5.44 && x< -7.65) || (z< -3.71 && z> -5.44 && x< -5.8) || (Math.abs(z-1.3)<1.2&&x>-5.8))continue;
-    const h=(.09+.29*r())*(.86+.42*Math.sin(3*x+z)+.24*Math.sin(z*8));
-    for(let j=0;j<10;j++){
-      col.setHSL(.17+.092*r(),.42+.33*r(),.28+.36*r());
-      blade(x+r()*.29,z+r()*.23,h*(.36+.81*r()),.011+r()*.018,(r()-.5)*.33,(r()-.5)*.28,col);
-    }
-    if(r()<.29){
-      blade(x,z,h,.014,.03,0,col);
-      const c=col.setHex(r()<.67?0xffbb42:0xffe9ce);
-      for(let j=0;j<5;j++){
-        const a=j*1.257;
-        verts.push(x+.025,h-.023,z,x+.03+.045*Math.cos(a),h+.025,z+.045*Math.sin(a),x+.03+.045*Math.cos(a+1.1),h+.021,z+.045*Math.sin(a+1.1));
-        colors.push(.54,.19,.03,c.r,c.g,c.b,c.r,c.g,c.b);
-      }
-    }
-  }
-  const grass=new THREE.BufferGeometry();
-  grass.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));
-  grass.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-  mesh(grass,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,fog:false}),0,0,0,outside);
-  // Distant planting seen between the two wings.
-  // Feather the edges into the mountain sky even at a grazing angle.
-  for(const [z,x] of [[2.6,-2.15],[-8.72,-4.26]]) {
-    const geometry=new THREE.PlaneGeometry(20,7.4,40,28);
-    const uv=geometry.attributes.uv, rgba=[];
-    for(let i=0;i<uv.count;i++){
-      const u=uv.getX(i),v=uv.getY(i), far=z>0?u:1-u;
-      const opacity=(1-sstep(.34,.91,v))*(1-sstep(.33,.87,far));
-      rgba.push(1.12,1.04,.9,opacity);
-    }
-    geometry.setAttribute('color',new THREE.Float32BufferAttribute(rgba,4));
-    const hedge=new THREE.MeshBasicMaterial({map:rooms.garden,vertexColors:true,fog:false,transparent:true,depthWrite:false,color:rooms.garden?0xffffff:0x577144});
-    const bank=mesh(geometry,hedge,x-10,3.65,z,outside);
-    bank.rotation.y=z>0?Math.PI:0;
-    bank.renderOrder=-2;
-  }
 })();
 
-// A stationary valley beyond the moving foreground. The late sun fades into
-// mist over the town as time passes. Only light changes, never the skyline.
-const valley = (function landscape() {
-  const map = art[12] || rooms.garden || art[0] || null;
-  const mat = new THREE.MeshBasicMaterial({map, fog:false, color:map?0xffffff:0xbfcfcd});
-  const distant = mesh(new THREE.PlaneGeometry(34,13.6),mat,-15.4,1.9,-4.3,outside);
-  distant.rotation.y=Math.PI/2;
-  const season={value:0};
-  if(map)mat.onBeforeCompile = shader=>{
-    shader.uniforms.season=season;
-    shader.fragmentShader='uniform float season;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
-      float veil = smoothstep(.23,.57,vMapUv.y);
-      vec3 winter = mix(outgoingLight,vec3(dot(outgoingLight,vec3(.21,.72,.07))),.67);
-      winter=mix(winter*vec3(.69,.81,.96),vec3(.34,.405,.46),.52*veil);
-      outgoingLight=mix(outgoingLight*vec3(1.21,1.09,.9),winter,season);
-      #include <opaque_fragment>`);
-  };
-  return season;
-})();
-
-// Window 1: friends round a garden table under strings of lights.
-const party = { people: [], bulbs: [], candles: [], glasses: [] };
-(function partyScene() {
-  const Z = WIN.z[0], X = -4.4;
-  const wood = outMat(0x8a6a4a, { map: T.boat.map, normalMap: T.boat.normalMap });
-  const cloth = outMat(0xf2ece0, { roughness: 0.95 });
-  om(boxGeo(0.95, 0.05, 2.0), cloth, X, 0.75, Z);
-  om(boxGeo(1.0, 0.25, 2.05), cloth, X, 0.63, Z);
-  [[-0.38, -0.88], [0.38, -0.88], [-0.38, 0.88], [0.38, 0.88]].forEach(function (p) { om(new THREE.CylinderGeometry(0.035, 0.035, 0.5, 8), wood, X + p[0], 0.25, Z + p[1]); });
-  // poles and lights
-  const pole = outMat(0x3a2a20);
-  [[-2.6, Z + 1.3], [-6.2, Z + 1.3], [-2.6, Z - 1.3], [-6.2, Z - 1.3]].forEach(function (p) { om(new THREE.CylinderGeometry(0.04, 0.05, 3.0, 8), pole, p[0], 1.5, p[1]); });
-  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe2a0, fog: false });
-  [[[-2.6, Z + 1.3], [-6.2, Z - 1.3]], [[-6.2, Z + 1.3], [-2.6, Z - 1.3]], [[-2.6, Z + 1.3], [-6.2, Z + 1.3]], [[-2.6, Z - 1.3], [-6.2, Z - 1.3]]].forEach(function (L, li) {
-    const pts = [];
-    for (let k = 0; k <= 16; k++) {
-      const u = k / 16, x = L[0][0] + (L[1][0] - L[0][0]) * u, z = L[0][1] + (L[1][1] - L[0][1]) * u, y = 2.9 - Math.sin(u * Math.PI) * 0.45;
-      pts.push(new THREE.Vector3(x, y, z));
-      if (k % 2) { const b = mesh(new THREE.SphereGeometry(0.035, 8, 6), bulbMat.clone(), x, y - 0.06, z, outside); const gl = glow(0xffd890, 0.35, x, y - 0.06, z, 0.5); outside.attach(gl); party.bulbs.push({ m: b, g: gl, off: seeded(li * 31 + k)() }); }
-    }
-    outside.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x2a221c, fog: false })));
-  });
-  // tableware and candles
-  const plate = outMat(0xfafaf6, { roughness: 0.3 }), wine = new THREE.MeshStandardMaterial({ color: 0x8a1a28, roughness: 0.2, fog: false, transparent: true, opacity: 0.85 });
-  const glassG = new THREE.LatheGeometry([[0, 0], [0.03, 0], [0.006, 0.01], [0.005, 0.08], [0.035, 0.1], [0.04, 0.16], [0.038, 0.18]].map(function (p) { return new THREE.Vector2(p[0], p[1]); }), 14);
-  const glassM = new THREE.MeshStandardMaterial({ color: 0xe8f0f4, roughness: 0.05, transparent: true, opacity: 0.35, fog: false });
-  for (let k = 0; k < 5; k++) {
-    const z = Z - 0.8 + k * 0.4;
-    om(new THREE.CylinderGeometry(0.11, 0.09, 0.015, 20), plate, X - 0.2, 0.785, z);
-    const gl = mesh(glassG, glassM, X - 0.05, 0.775, z + 0.15, outside);
-    const wn = mesh(new THREE.CylinderGeometry(0.03, 0.012, 0.05, 12), wine, X - 0.05, 0.89, z + 0.15, outside);
-    party.glasses.push({ g: gl, w: wn });
-  }
-  [-0.45, 0.45].forEach(function (dz) {
-    const c = om(new THREE.CylinderGeometry(0.022, 0.022, 0.3, 12), outMat(0xf4ead4), X + 0.1, 0.93, Z + dz);
-    const f = glow(0xffc070, 0.22, X + 0.1, 1.11, Z + dz, 0.9); outside.attach(f);
-    party.candles.push({ c: c, f: f });
-  });
-  // the people: seated, turned to one another, talking with their hands
-  const looks = [
-    { at: [X - 0.75, Z - 0.55], face: Math.PI / 2, skin: 0xd6a888, hair: 0x2a1c14, cloth: 0xb04034, leave: 0.42, long: true },
-    { at: [X - 0.75, Z + 0.0], face: Math.PI / 2, skin: 0x9a6a4a, hair: 0x161210, cloth: 0x34598a, leave: 0.82 },
-    { at: [X - 0.75, Z + 0.55], face: Math.PI / 2, skin: 0xe8c4a4, hair: 0x8a5a2a, cloth: 0xd8b058, leave: 0.6, long: true },
-    { at: [X, Z - 1.25], face: 0, skin: 0xc49070, hair: 0x3a2a20, cloth: 0x3f7a52, leave: 0.92 },
-    { at: [X, Z + 1.25], face: Math.PI, skin: 0xb07a58, hair: 0x241a14, cloth: 0x8a5a9a, leave: 0.72 }
-  ];
-  looks.forEach(function (p, i) {
-    const g = new THREE.Group(); g.position.set(p.at[0], 0, p.at[1]); g.rotation.y = p.face; outside.add(g);
-    // chair
-    const chairWood = outMat(0x6a4a30);
-    om(boxGeo(0.44, 0.04, 0.42), chairWood, 0, 0.45, 0, g);
-    om(boxGeo(0.44, 0.5, 0.04), chairWood, 0, 0.72, -0.2, g);
-    [[-0.19, -0.18], [0.19, -0.18], [-0.19, 0.18], [0.19, 0.18]].forEach(function (q) { om(boxGeo(0.035, 0.45, 0.035), chairWood, q[0], 0.225, q[1], g); });
-    // body
-    const body = new THREE.Group(); g.add(body);
-    const clothM = outMat(p.cloth, { roughness: 0.9, emissiveIntensity: 0.32 }), skinM = outMat(p.skin, { roughness: 0.55, emissiveIntensity: 0.3 }), hairM = outMat(p.hair, { roughness: 0.7 });
-    const torso = new THREE.LatheGeometry([[0, 0], [0.17, 0], [0.19, 0.12], [0.17, 0.3], [0.19, 0.42], [0.12, 0.5], [0.05, 0.53], [0, 0.53]].map(function (q) { return new THREE.Vector2(q[0], q[1]); }), 24);
-    om(torso, clothM, 0, 0.47, 0, body).scale.z = 0.72;
-    om(new THREE.CapsuleGeometry(0.075, 0.32, 6, 12), clothM, -0.09, 0.53, 0.18, body).rotation.x = Math.PI / 2;
-    om(new THREE.CapsuleGeometry(0.075, 0.32, 6, 12), clothM, 0.09, 0.53, 0.18, body).rotation.x = Math.PI / 2;
-    const arm = new THREE.Group(); arm.position.set(0.2, 0.9, 0.0); body.add(arm);
-    om(new THREE.CapsuleGeometry(0.045, 0.24, 6, 10), clothM, 0, -0.14, 0.04, arm).rotation.x = 0.3;
-    const fore = new THREE.Group(); fore.position.set(0, -0.27, 0.1); arm.add(fore);
-    om(new THREE.CapsuleGeometry(0.04, 0.2, 6, 10), clothM, 0, 0, 0.12, fore).rotation.x = Math.PI / 2;
-    om(new THREE.SphereGeometry(0.045, 10, 8), skinM, 0, 0, 0.27, fore);
-    const armL = new THREE.Group(); armL.position.set(-0.2, 0.9, 0); body.add(armL);
-    om(new THREE.CapsuleGeometry(0.045, 0.26, 6, 10), clothM, 0, -0.14, 0.08, armL).rotation.x = 0.6;
-    om(new THREE.SphereGeometry(0.045, 10, 8), skinM, 0, -0.27, 0.24, armL);
-    om(new THREE.CylinderGeometry(0.045, 0.05, 0.08, 10), skinM, 0, 1.0, 0, body);
-    const head = new THREE.Group(); head.position.set(0, 1.13, 0.01); body.add(head);
-    om(new THREE.SphereGeometry(0.1, 24, 18), skinM, 0, 0, 0, head).scale.set(0.9, 1.1, 0.98);
-    om(new THREE.SphereGeometry(0.016, 10, 8), skinM, 0, -0.01, 0.098, head).scale.set(0.8, 1.3, 1.1);
-    [-1, 1].forEach(function (s) { om(new THREE.SphereGeometry(0.024, 10, 8), skinM, s * 0.092, -0.005, 0, head).scale.set(0.45, 1, 0.75); });
-    const hairTop = om(new THREE.SphereGeometry(0.106, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), hairM, 0, 0.012, -0.008, head);
-    hairTop.scale.set(0.93, 1.12, 1.02);
-    if (p.long) om(new THREE.CylinderGeometry(0.1, 0.11, 0.2, 18, 1, true, Math.PI * 0.6, Math.PI * 0.8), hairM, 0, -0.08, -0.01, head);
-    party.people.push({ g: g, body: body, head: head, arm: arm, fore: fore, hair: hairM, hair0: new THREE.Color(p.hair), skin: skinM, skin0: new THREE.Color(p.skin), cloth: clothM, cloth0: new THREE.Color(p.cloth), leave: p.leave, ph: i * 1.7 });
-  });
-})();
-
-// Window 2: a new house with a new car on the drive.
-const home = { windows: [], ivy: {value:0} };
-(function homeScene() {
-  const frameM0 = function () { return outMat(0xf6f2ea); };
-  const Z = -1.39, HX = -12;
-  const wallM = outMat(0xece2cc, { map: T.plaster.map, normalMap: T.plaster.normalMap });
-  home.wall = wallM; home.wall0 = wallM.color.clone();
-  om(boxGeo(1.0, 3.2, 3.4), wallM, HX, 1.6, Z);
-  om(boxGeo(2.8, 3.2, 0.2), wallM, HX - 1.3, 1.6, Z + 1.6);
-  om(boxGeo(2.8, 3.2, 0.2), wallM, HX - 1.3, 1.6, Z - 1.6);
-  // Roof courses are fixed in place while the tile finish weathers.
-  const tileM = outMat(0xa8442e, { roughness: 0.8 });
-  home.tileM = tileM; home.tile0 = tileM.color.clone();
-  [-1, 1].forEach(function (s) {
-    for (let r = 0; r < 7; r++) {
-      const t = om(boxGeo(1.9, 0.06, 0.3), tileM, HX - 0.7, 3.3 + r * 0.12, Z + s * (1.72 - r * 0.25));
-      t.rotation.x = s * 0.45;
-      t.scale.x = 1.2;
-    }
-  });
-  om(boxGeo(0.45, 1.1, 0.45), outMat(0x8a5a44), HX - 1.2, 4.0, Z + 0.8);
-  // the gable end facing the windows
-  const gable = new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(-1.75, 0), new THREE.Vector2(1.75, 0), new THREE.Vector2(0, 0.95)]));
-  const gm = om(gable, wallM, HX + 0.5, 3.2, Z); gm.rotation.y = Math.PI / 2;
-  om(boxGeo(0.12, 0.12, 0.12), frameM0(), HX + 0.52, 3.65, Z);
-  // door, windows with frames and warm light inside
-  om(boxGeo(0.06, 2.1, 0.95), outMat(0x5a3424), HX + 0.52, 1.05, Z);
-  const frameM = outMat(0xf6f2ea);
-  [[0.95, -1.05], [0.95, 1.05], [2.15, -1.05], [2.15, 1.05], [2.15, 0]].forEach(function (p) {
-    const glassM = new THREE.MeshStandardMaterial({ color: 0x9ab8cc, emissive: 0xffc878, emissiveIntensity: 0.9, roughness: 0.1, metalness: 0.3, fog: false });
-    const gpane = om(boxGeo(0.04, 0.8, 0.62), glassM, HX + 0.51, p[0] + 0.45, Z + p[1]);
-    om(boxGeo(0.07, 0.9, 0.07), frameM, HX + 0.52, p[0] + 0.45, Z + p[1] - 0.34); om(boxGeo(0.07, 0.9, 0.07), frameM, HX + 0.52, p[0] + 0.45, Z + p[1] + 0.34);
-    om(boxGeo(0.07, 0.07, 0.75), frameM, HX + 0.52, p[0] + 0.03, Z + p[1]); om(boxGeo(0.07, 0.07, 0.75), frameM, HX + 0.52, p[0] + 0.87, Z + p[1]);
-    home.windows.push({ m: gpane, mat: glassM, at: 0.4 + home.windows.length * 0.07 });
-  });
-  // Rooted ivy. A smooth seasonal fade reveals the stationary leaves
-  // from the ground up without stretching the mesh or moving the facade.
-  const leaves=new THREE.BufferGeometry(), pos=[], colors=[];
-  const leafRng=seeded(807);
-  for(const dz of [-1.52,-.74,.61,1.56]){
-    const height=1.74+1.33*leafRng();
-    for(let i=0;i<380;i++){
-      const y=leafRng()*height;
-      const z=Z+dz+.11*Math.sin(y*5+dz*3)+(leafRng()-.5)*(.28+.56*(1-y/height));
-      const x=HX+.617+.053*leafRng(), w=.033+.05*leafRng();
-      const tip=(leafRng()-.5)*.135;
-      pos.push(x,y,z-w,x,y+.77*w,z,x,y,z+w,x,y,z-w,x,y,z+w,x+.027,y-1.82*w,z+tip);
-      const c=new THREE.Color().setHSL(.208+.102*leafRng(),.49,.075+.129*leafRng());
-      for(const f of [.55,1,.69,.55,.69,.32])colors.push(c.r*f,c.g*f,c.b*f);
-    }
-  }
-  leaves.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
-  leaves.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-  const leafM=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,transparent:true,depthWrite:false,fog:false});
-  leafM.onBeforeCompile=shader=>{
-    shader.uniforms.progress=home.ivy;
-    shader.vertexShader='varying float height;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n height=position.y;');
-    shader.fragmentShader='uniform float progress; varying float height;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
-      diffuseColor.a*=smoothstep(height,height+.38,progress*3.62);
-      #include <opaque_fragment>`);
-  };
-  mesh(leaves,leafM,0,0,0,outside);
-  // the car on a gravel drive, nose towards the canal
-  const drive = outMat(0x9a9284, { map: T.stone.map }); const d = om(new THREE.PlaneGeometry(2.6, 4.8), drive, -6.6, 0.005, Z + 0.3); d.rotation.x = -Math.PI / 2;
-  const car = new THREE.Group(); car.position.set(-6.6, 0, Z + 0.3); outside.add(car);
-  const paint = new THREE.MeshPhysicalMaterial({ color: 0xb01c22, roughness: 0.25, metalness: 0.5, clearcoat: 1, clearcoatRoughness: 0.05, fog: false, emissive: 0x3a0808, emissiveIntensity: 0.3 });
-  home.paint = paint;
-  om(new RoundedBoxGeometry(1.75, 0.62, 4.3, 4, 0.18), paint, 0, 0.55, 0, car);
-  om(new RoundedBoxGeometry(1.55, 0.55, 2.2, 4, 0.2), paint, 0, 1.08, -0.2, car);
-  const glassCar = new THREE.MeshStandardMaterial({ color: 0x1a2028, roughness: 0.05, metalness: 0.6, fog: false });
-  home.carGlass = glassCar;
-  om(new RoundedBoxGeometry(1.58, 0.42, 1.9, 3, 0.15), glassCar, 0, 1.12, -0.2, car);
-  const tyre = outMat(0x141414, { roughness: 0.9, emissiveIntensity: 0.05 });
-  [[-0.82, -1.35], [0.82, -1.35], [-0.82, 1.35], [0.82, 1.35]].forEach(function (p) { const w = om(new THREE.CylinderGeometry(0.33, 0.33, 0.24, 20), tyre, p[0], 0.33, p[1], car); w.rotation.z = Math.PI / 2; om(new THREE.CylinderGeometry(0.17, 0.17, 0.26, 14), outMat(0xb8b8b8, { metalness: 0.8, roughness: 0.3 }), p[0], 0.33, p[1], car).rotation.z = Math.PI / 2; });
-  [-0.6, 0.6].forEach(function (x) { mesh(new THREE.BoxGeometry(0.3, 0.1, 0.04), new THREE.MeshBasicMaterial({ color: 0xfff4d0, fog: false }), x, 0.65, -2.16, car); mesh(new THREE.BoxGeometry(0.3, 0.08, 0.04), new THREE.MeshBasicMaterial({ color: 0x8a1010, fog: false }), x, 0.68, 2.16, car); });
-})();
-
-// Window 4: a blossom tree across the canal, and your reflection on the glass.
 const reflection = (function () {
-  const Z = WIN.z[3], bark = surface(TX.bark(), { roughness: 0.95, color: 0xd8c8b8 });
-  bark.fog = false;
-  const tree = new THREE.Group(); tree.position.set(-6.4, 0, Z - 0.4); outside.add(tree);
-  const r = seeded(83), tips = [];
-  (function grow(from, dir, len, rad, depth) {
-    const to = from.clone().addScaledVector(dir, len);
-    const seg = om(new THREE.CylinderGeometry(rad * 0.7, rad, len, 8), bark, (from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2, tree);
-    seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-    if (depth >= 3) { tips.push(to); return; }
-    for (let k = 0; k < (depth ? 2 : 3); k++) {
-      const a = r() * Math.PI * 2 + k * 2.1, tilt = 0.5 + r() * 0.4;
-      grow(to, new THREE.Vector3(Math.cos(a) * Math.sin(tilt), Math.cos(tilt), Math.sin(a) * Math.sin(tilt)).add(dir.clone().multiplyScalar(0.6)).normalize(), len * 0.66, rad * 0.62, depth + 1);
-    }
-  })(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0), 1.6, 0.16, 0);
-  const bm = blossomMat.clone(); bm.fog = false; bm.emissive = new THREE.Color(0xffffff); bm.emissiveMap = blossomMat.map; bm.emissiveIntensity = 0.2;
-  const leaves = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.7, 0.7), bm, tips.length * 24);
-  const mm = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3();
-  let i = 0;
-  tips.forEach(function (tp) { for (let k = 0; k < 24; k++) { e.set(r() * 3, r() * 3, r() * 3); q.setFromEuler(e); const s = 0.7 + r() * 0.6; sc.set(s, s, s); mm.compose(tp.clone().add(new THREE.Vector3((r() - 0.5) * 1.8, (r() - 0.3) * 1.0, (r() - 0.5) * 1.8)), q, sc); leaves.setMatrixAt(i++, mm); } });
-  leaves.castShadow = true; leaves.customDepthMaterial = blossomDepth;
-  tree.add(leaves);
+  const Z = WIN.z[3];
   // the reflection: you, in the robe, faint on the glass; it ages with the years
   const ghost = avatar.clone();
   ghost.traverse(function (o) { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.26; o.material.depthWrite = false; o.castShadow = false; } });
@@ -2625,43 +2455,17 @@ function updateOutside(t) {
   const on = player.z < 4.5 && player.z > -13;          // only from the hallway and its doorways
   outside.visible = on;
   if (!on) { reflection.ghost.visible = false; return; }
-  for (let i = 0; i < 4; i++) ages[i] = ageAt((t / 42 + i * 0.27) % 1);
-  // friends: hair greys, backs bend, chairs empty one by one, candles burn down, bulbs fail
-  const a0 = ages[0];
-  party.people.forEach(function (p, i) {
-    const here = 1 - sstep(p.leave - 0.03, p.leave + 0.03, a0);
-    p.g.visible = true;
-    p.body.visible = here > 0.5;
-    p.hair.color.copy(p.hair0).lerp(cA.setHex(0xd8d4ce), sstep(0.15, 0.7, a0));
-    p.cloth.color.copy(p.cloth0).lerp(cA.setHex(0x8a847c), a0 * 0.4);
-    p.cloth.emissive.copy(p.cloth.color);
-    p.skin.color.copy(p.skin0).lerp(cA.setHex(0xd8c8bc), a0 * 0.25);
-    p.body.rotation.x = a0 * 0.22;
-    p.body.position.y = -a0 * 0.05;
-    const talk = Math.sin(t * 1.5 + p.ph);
-    p.head.rotation.set(Math.sin(t * 0.9 + p.ph) * 0.12 + a0 * 0.2, Math.sin(t * 0.6 + p.ph) * 0.35, 0);
-    p.arm.rotation.x = -0.4 - Math.max(0, Math.sin(t * 0.8 + p.ph * 2)) * 0.9 * (1 - a0 * 0.6);
-    p.fore.rotation.x = -0.3 + talk * 0.25;
+  views.forEach((u,i) => {
+    const age=ageAt((t / 42 + i * .27) % 1);
+    u.age.value=age;
+    u.change.value=sstep(.62,.76,age);
   });
-  party.bulbs.forEach(function (b) { const lit = b.off > a0 * 0.9; b.m.material.color.setHex(lit ? 0xffe2a0 : 0x3a3430); b.g.visible = lit; });
-  party.candles.forEach(function (c) { const k = 1 - a0 * 0.85; c.c.scale.y = k; c.c.position.y = 0.78 + 0.15 * k; c.f.position.y = 0.8 + 0.3 * k; c.f.visible = a0 < 0.96; });
-  party.glasses.forEach(function (g, i) { g.w.visible = party.people[Math.min(i, 4)].body.visible; });
-  // The house and car weather in place. No facade or roof pieces disappear.
-  const a1 = ages[1];
-  home.wall.color.copy(home.wall0).lerp(cA.setHex(0x9a9488), a1);
-  home.wall.emissive.copy(home.wall.color);
-  home.tileM.color.copy(home.tile0).lerp(cA.setHex(0x5a4a44), a1);
-  home.windows.forEach(w=>{w.mat.emissiveIntensity=.64*(1-sstep(w.at-.13,w.at+.14,a1));});
-  home.ivy.value=sstep(.21,.97,a1);
-  home.paint.color.setHex(0xb01c22).lerp(cA.setHex(0x6a4a3a), a1);
-  home.paint.clearcoat = 1 - a1; home.paint.roughness = 0.25 + a1 * 0.65; home.paint.metalness = 0.5 - a1 * 0.4;
-  home.carGlass.color.setHex(0x1a2028).lerp(cA.setHex(0x6a6a5a), a1 * 0.7);
-  valley.value=sstep(.07,.94,ages[2]);
+  windowPetals(still ? 0 : t);
   // the reflection: only when you stand at the last window
   const near = Math.abs(view.pz - reflection.z) < 0.9 && view.px < 0.9;
   reflection.ghost.visible = near;
   if (near) {
-    const a3 = ages[3];
+    const a3 = views[3].age.value;
     reflection.ghost.position.set(-3.96 - view.px, -a3 * 0.08, view.pz);
     reflection.ghost.rotation.set(a3 * 0.12, -view.yaw, 0);
     reflection.skins.forEach(function (m) { m.color.setHex(0xb88c68).lerp(cA.setHex(0xd8ccc4), a3 * 0.6); });
@@ -2722,6 +2526,7 @@ STATIONS.forEach(function (s) {
 // State
 // ---------------------------------------------------------------------------
 rooms.finishRooms();
+await prepare(35, 'Lighting the halls');
 const updateScenery = scenery({scene, mesh, shade, boxGeo, glow, std, M, T, pointLight, block, random:seeded(1999), art, water, boat, softDot, low:COARSE});
 const player = { x: 0, z: 28.7, yaw: 0, pitch: 0.105 };
 let entry = 0;
@@ -3510,13 +3315,21 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 
-export function begin() {
+export async function begin() {
+  await prepare(71, 'Opening the walk');
+  step(0.001, 0, false);
+  composer.render();
+  await prepare(74, 'Ready');
+  document.body.classList.add('lr-ready');
+  performance.mark('lamrim-ready');
   started = true;
   document.body.classList.add('walking');
   hud.start.classList.add('gone');
   setTimeout(function () { hud.start.hidden = true; }, 900);
   canvas.focus({ preventScroll: true });
   lastZone = '';
+  queueFrame();
+  setTimeout(paintSand, 1500);
 }
 
 document.getElementById('lr-reset').addEventListener('click', function () {
@@ -3598,7 +3411,7 @@ function warmShadows() {
 // apart again and the originals take over.
 const batches = [];
 function shownChain(o) { while (o) { if (!o.visible) return false; o = o.parent; } return true; }
-function batchStatic() {
+async function batchStatic() {
   const keep = new Set();
   function hold(o) { if (o) o.traverse(function (c) { keep.add(c); }); }
   [guide, avatar, teacher, diamond, quartz].forEach(hold);
@@ -3625,12 +3438,19 @@ function batchStatic() {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(m);
   });
-  groups.forEach(function (list) {
-    if (list.length < 2) return;
-    const geos = list.map(function (m) { return m.geometry.clone().applyMatrix4(m.matrixWorld); });
+  let done=0, lastPaint=performance.now();
+  for (const list of groups.values()) {
+    done++;
+    if (list.length < 2) continue;
+    if (performance.now()-lastPaint > 65) {
+      await prepare(59+Math.floor(8*done/groups.size), 'Setting the details');
+      lastPaint=performance.now();
+    }
+    // Copy just the buffers. Cloning procedural shapes rebuilds their entire mesh.
+    const geos = list.map(m => new THREE.BufferGeometry().copy(m.geometry).applyMatrix4(m.matrixWorld));
     const geo = mergeGeometries(geos, false);
     geos.forEach(function (x) { x.dispose(); });
-    if (!geo) return;
+    if (!geo) continue;
     const one = new THREE.Mesh(geo, list[0].material);
     one.castShadow = list[0].castShadow; one.receiveShadow = list[0].receiveShadow;
     one.matrixAutoUpdate = false;
@@ -3644,7 +3464,7 @@ function batchStatic() {
       m.userData.batched = true; m.layers.set(2);
       return { m: m, mat: m.material, mw: m.matrixWorld.clone() };
     }) });
-  });
+  }
 }
 function unbatch(b, i) {
   scene.remove(b.mesh); b.mesh.geometry.dispose();
@@ -3697,6 +3517,7 @@ scene.updateMatrixWorld(true);
 collectLights();
 budgetLights(player.x, player.z);
 renderer.setRenderTarget(composer.renderTarget1);
+await prepare(39, 'Lighting the halls');
 await renderer.compileAsync(scene, camera).catch(function () {});
 renderer.setRenderTarget(null);
 // Mirror, hexagon and crystal reflections: each room is captured once from its centre,
@@ -3711,6 +3532,7 @@ hallSun.intensity = 1.2; shaftMat.opacity = 0; sunDust.points.visible = false;  
 polished.envMap = null;              // the floor reads the reflection, so it must not be drawn into it
 const glows = [];
 scene.traverse(function (o) { if (o.isSprite && o.visible) { glows.push(o); o.visible = false; } });
+await prepare(44, 'Tracing reflections');
 cubeCam.update(renderer, scene);
 glows.forEach(function (o) { o.visible = true; });
 polished.envMap = cubeRT.texture;
@@ -3750,6 +3572,7 @@ atmosphere(-25);
 budgetLights(0, -25);
 pool.visible = false; diamond.visible = false;
 scene.traverse(function (o) { if (o.isSprite && o.visible) { glows.push(o); o.visible = false; } });
+await prepare(53, 'Tracing reflections');
 hexCube.update(renderer, scene);
 glows.forEach(function (o) { o.visible = true; });
 pool.visible = true; diamond.visible = true;
@@ -3759,11 +3582,13 @@ budgetLights(0, -42);
 quartz.visible = false;
 scene.traverse(function (o) { if (o.isSprite && o.visible) { glows.push(o); o.visible = false; } });
 crystalFloor.envMap = null;
+await prepare(56, 'Tracing reflections');
 crystalCube.update(renderer, scene);
 crystalFloor.envMap = crystalCubeRT.texture;
 glows.forEach(function (o) { o.visible = true; });
 quartz.visible = true;
-batchStatic();
+await prepare(59, 'Setting the details');
+await batchStatic();
 limitReflection(reflectors, new THREE.Box3(new THREE.Vector3(-9, -2, -21), new THREE.Vector3(9, 8, 5)));
 limitReflection([pool], new THREE.Box3(new THREE.Vector3(-9, -2, -36), new THREE.Vector3(9, 10, -15)));
 // The lily pads lie flat on the water: mirrored, they would only show as a rough fringe around themselves.
@@ -3776,13 +3601,12 @@ limitReflection([pool], new THREE.Box3(new THREE.Vector3(-9, -2, -36), new THREE
   };
 })();
 limitReflection([fountainWater], new THREE.Box3(new THREE.Vector3(-12, -2, -74), new THREE.Vector3(12, 30, -46)));
+await prepare(67, 'Casting shadows');
 warmShadows();   // Only warm the final, merged geometry.
 atmosphere(player.z);
 drawJoy(0);
 applyProgress(true);
 cullRooms(player.z);
-document.body.classList.add('lr-ready');
-performance.mark('lamrim-ready');
 // A small handle for testing in the browser console.
 window.__lamrim = {
   player: player, scene: scene, visited: visited, walkable: walkable, startAuto: startAuto, nextStation: nextStation,
@@ -3798,5 +3622,3 @@ window.__lamrim = {
     return (performance.now() - t0) / n;
   }
 };
-queueFrame();
-setTimeout(paintSand, 1500);

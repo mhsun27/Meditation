@@ -1,5 +1,4 @@
 // Procedural surfaces for the Lam Rim walk: plaster, wood, stone, earth, cloth, water.
-// Everything is generated on canvases at load time, so the site needs no image files.
 import * as THREE from 'three';
 
 // Canvases we paint pixel by pixel stay in ordinary memory; left to the browser they can be
@@ -17,33 +16,50 @@ function makeNoise(seed) {
   for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
   const g = new Float32Array(256);
   for (let i = 0; i < 256; i++) g[i] = rnd();
-  function h(a, b, P) { a = ((a % P) + P) % P; b = ((b % P) + P) % P; return g[perm[(perm[a & 255] + b) & 511]]; }
-  return function (x, y, P) {
-    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
-    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-    const a = h(xi, yi, P), b = h(xi + 1, yi, P), c = h(xi, yi + 1, P), d = h(xi + 1, yi + 1, P);
-    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-  };
+  return (a,b) => g[perm[(perm[a & 255] + b) & 511]];
 }
 
-// Fractal noise over a size×size grid; `period` is the base cell count across the tile.
-function field(size, period, octaves, seed, sx, sy) {
-  const n = makeNoise(seed);
-  const out = new Float32Array(size * size);
-  sx = sx || 1; sy = sy || 1;
-  let min = Infinity, max = -Infinity;
-  for (let j = 0; j < size; j++) {
+// All pixels in a column share the same interpolation weights. Compute these
+// once per octave and reuse the two lattice rows until the cell changes.
+function field(size, period, octaves, seed, sx=1, sy=1) {
+  const sample = makeNoise(seed);
+  const sums = new Float64Array(size * size);
+  const column = new Int32Array(size), blend = new Float64Array(size);
+  for (let o = 0; o < octaves; o++) {
+    const frequency = period * (2 ** o), gain = 2 ** -o;
+    const tile = Math.round(frequency * Math.max(sx,sy));
+    const width = Math.ceil(frequency * sx) + 1;
+    const top = new Float32Array(width), bottom = new Float32Array(width);
     for (let i = 0; i < size; i++) {
-      let amp = 1, f = 1, sum = 0;
-      for (let o = 0; o < octaves; o++) {
-        const P = period * f;
-        sum += amp * n(i / size * P * sx, j / size * P * sy, Math.round(P * Math.max(sx, sy)));
-        amp *= 0.5; f *= 2;
+      const x = i / size * frequency * sx, f = x - Math.floor(x);
+      column[i] = Math.floor(x);
+      blend[i] = f * f * (3 - 2 * f);
+    }
+    let previous = -1;
+    for (let j = 0; j < size; j++) {
+      const y = j / size * frequency * sy, row = Math.floor(y), f = y - row;
+      const v = f * f * (3 - 2 * f);
+      if (row !== previous) {
+        for (let x = 0; x < width; x++) {
+          top[x] = sample(x % tile, row % tile);
+          bottom[x] = sample(x % tile, (row + 1) % tile);
+        }
+        previous = row;
       }
-      out[j * size + i] = sum;
-      if (sum < min) min = sum; if (sum > max) max = sum;
+      for (let i = 0; i < size; i++) {
+        const x = column[i], u = blend[i];
+        const a = top[x], b = top[x+1], c = bottom[x], d = bottom[x+1];
+        sums[j*size+i] += gain * (a + (b-a)*u + (c-a)*v + (a-b-c+d)*u*v);
+      }
     }
   }
+  let min = Infinity, max = -Infinity;
+  for (let i=0; i<sums.length; i++) {
+    const value = sums[i];
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  const out = new Float32Array(sums);
   for (let k = 0; k < out.length; k++) out[k] = (out[k] - min) / (max - min);
   return out;
 }
