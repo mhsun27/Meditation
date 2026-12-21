@@ -13,7 +13,7 @@ try {
   }
 } catch { /* storage is optional */ }
 
-const names = ['dawn','mural','brocade','elm','carving','saffron','runner','garden','damask','lotus','onyx','meadow'];
+const names = ['dawn','mural','brocade','elm','carving','saffron','runner','garden','damask','lotus','onyx','meadow','vestments'];
 function imageURL(name) {
   const compact = matchMedia('(max-width: 820px), (pointer: coarse) and (max-height: 600px)').matches
     || navigator.connection?.saveData;
@@ -62,7 +62,7 @@ button.addEventListener('click', async () => {
   updateMeter('Loading scenery');
   try {
     // Start the largest dependency in parallel with the scene module.
-    const engine = Promise.all([import('./lamrim3d.js?v=4'), import('three')]);
+    const engine = Promise.all([import('./lamrim3d.js?v=5'), import('three')]);
     data.images = Promise.all(names.map(async name => {
       const image = await loadImage(name);
       decoded++;

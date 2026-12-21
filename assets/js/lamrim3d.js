@@ -18,6 +18,7 @@ import * as TX from './lamrim-textures.js?v=4';
 // moved onto the GPU between frames, which makes painting them many times slower.
 import { interiors } from './lamrim-interiors.js';
 import { artwork, scenery } from './lamrim-art.js';
+import { dressTeachers } from './lamrim-teacher.js';
 const CPU2D = { willReadFrequently: true };
 
 const DATA = window.LAMRIM;
@@ -1708,7 +1709,7 @@ scene.add(quartz);
 block(0, QZ, 0.75);
 const quartzGlow = glow(0xdfeaff, 2.4, 0, 1.4, QZ, 0.22);
 
-// A face for the guide and the teacher: closed eyes, a gentle mouth, ears and a nose.
+// Only the player's mirror image has facial features.
 function makeHead(parent, x, y, z) {
   const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g);
   rooms.portrait(g);
@@ -1738,36 +1739,6 @@ const teacher = new THREE.Group();
 teacher.position.set(0, THRONE.y, THRONE.z - 0.05);
 scene.add(teacher);
 teacher.visible = false;
-(function seated() {
-  const wool = new THREE.MeshPhysicalMaterial({ map: T.wool.map, normalMap: T.wool.normalMap, roughness: 0.9, sheen: 0.7, sheenColor: new THREE.Color(0xc0604a), side: THREE.DoubleSide });
-  const gold = new THREE.MeshPhysicalMaterial({ color: 0xc8862a, roughness: 0.8, sheen: 0.6, sheenColor: new THREE.Color(0xffd080) });
-  const lap = shade(mesh(new THREE.SphereGeometry(0.42, 32, 16), wool, 0, 0.1, 0.06, teacher)); lap.scale.set(1, 0.32, 0.82);
-  const prof = [[0.0, 0.12], [0.24, 0.12], [0.25, 0.3], [0.22, 0.5], [0.23, 0.6], [0.18, 0.66], [0.08, 0.7], [0.0, 0.7]];
-  const torso = new THREE.LatheGeometry(prof.map(function (p) { return new THREE.Vector2(p[0], p[1]); }), 40);
-  const tp = torso.attributes.position;
-  for (let i = 0; i < tp.count; i++) { const x = tp.getX(i), y = tp.getY(i), zz = tp.getZ(i), a = Math.atan2(zz, x), r = Math.hypot(x, zz); const k = (1 + 0.04 * Math.sin(a * 9 + y * 4)) * (zz < 0 ? 0.92 : 1); tp.setX(i, Math.cos(a) * r * k); tp.setZ(i, Math.sin(a) * r * k * 0.82); }
-  torso.computeVertexNormals();
-  shade(mesh(torso, wool, 0, 0, 0, teacher));
-  // a gold shirt showing at the chest, and the robe's shawl over the left shoulder
-  const vest = shade(mesh(new THREE.CylinderGeometry(0.19, 0.2, 0.22, 24, 1, true, -0.7, 1.4), gold, 0, 0.5, 0.005, teacher)); vest.scale.z = 0.86;
-  const shawl = shade(mesh(new THREE.CylinderGeometry(0.255, 0.262, 0.16, 32, 1, true), wool, 0, 0.48, 0, teacher)); shawl.rotation.z = -0.6; shawl.scale.z = 0.86;
-  function limb(a, b, r, mat) {
-    const A = new THREE.Vector3().fromArray(a), B = new THREE.Vector3().fromArray(b);
-    const m = shade(mesh(new THREE.CapsuleGeometry(r, A.distanceTo(B), 6, 14), mat, (A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2, teacher));
-    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize());
-  }
-  [-1, 1].forEach(function (s) {
-    limb([s * 0.21, 0.6, 0.0], [s * 0.26, 0.34, 0.06], 0.062, wool);
-    limb([s * 0.26, 0.34, 0.06], [s * 0.07, 0.24, 0.17], 0.055, wool);
-  });
-  const skin = new THREE.MeshPhysicalMaterial({ color: 0xb88c68, roughness: 0.5, sheen: 0.35, sheenColor: new THREE.Color(0xffc8a8) });
-  // hands in the gesture of meditation: right resting in left, thumbs just touching
-  [[0, 0.215, 0.17], [0, 0.235, 0.175]].forEach(function (p, i) { const h = shade(mesh(new THREE.CapsuleGeometry(0.035, 0.1, 6, 12), skin, p[0], p[1], p[2], teacher)); h.rotation.z = Math.PI / 2; h.scale.set(1, 1, 0.55); });
-  [-1, 1].forEach(function (s) { const th = shade(mesh(new THREE.CapsuleGeometry(0.011, 0.04, 4, 8), skin, s * 0.018, 0.262, 0.19, teacher)); th.rotation.z = s * 1.0; });
-  shade(mesh(new THREE.CylinderGeometry(0.048, 0.056, 0.08, 14), skin, 0, 0.74, 0.0, teacher));
-  rooms.vesture(teacher);
-  makeHead(teacher, 0, 0.86, 0.01);
-})();
 const teacherLight = new THREE.SpotLight(0xfff4e6, 0, 6, 0.4, 0.8, 1.2);
 teacherLight.position.set(-1.18, 3.34, THRONE.z + 2.23);
 teacherLight.target = teacher;
@@ -1800,7 +1771,7 @@ function updateSeeds(dt) {
   if (seeds.t < 0 && !seeds.done && s.fade > 0.75) seeds.t = 0;
   if (seeds.t < 0) return;
   seeds.t += dt;
-  seedFrom.set(teacher.position.x, teacher.position.y + 0.5, teacher.position.z + 0.1);
+  seedFrom.set(teacher.position.x, teacher.position.y + 0.5, teacher.position.z + 0.19);
   seedTo.set(Math.sin(-view.yaw) * 0.55 + view.px, 1.3, -Math.cos(view.yaw) * 0.55 + view.pz);
   seeds.items.forEach(function (it, k) {
     const u = (seeds.t - k * 1.9) / 2.2;
@@ -2288,6 +2259,14 @@ const birds = [];
 // ---------------------------------------------------------------------------
 const guide = new THREE.Group();
 scene.add(guide);
+const stepGuide = dressTeachers(guide,teacher,art[12],softDot,COARSE);
+const guideLight = new THREE.PointLight(0xffd8a0, 0.8, 4, 1.4);
+scene.add(guideLight);   // kept outside the guide: hiding the guide must not change how many lights there are
+const guideLightAt = new THREE.Vector3(-.28, 1.86, .68);
+guide.position.set(1.2, 0, 13.1);
+
+// You, in the robe from the first room: seen only in the mirrors (the camera sits inside the head).
+const avatar = new THREE.Group();
 (function () {
   const prof = [[0.0, 1.38], [0.1, 1.36], [0.2, 1.3], [0.235, 1.12], [0.25, 0.92], [0.29, 0.55], [0.33, 0.2], [0.35, 0.02], [0.0, 0.02]];
   const g = new THREE.LatheGeometry(prof.map(function (p) { return new THREE.Vector2(p[0], p[1]); }), 48);
@@ -2299,43 +2278,31 @@ scene.add(guide);
   }
   g.computeVertexNormals();
   const wool = new THREE.MeshPhysicalMaterial({ map: T.wool.map, normalMap: T.wool.normalMap, roughness: 0.9, sheen: 0.7, sheenColor: new THREE.Color(0xc0604a), side: THREE.DoubleSide });
-  shade(mesh(g, wool, 0, 0, 0, guide));
-  const sash = shade(mesh(new THREE.CylinderGeometry(0.255, 0.27, 0.16, 32, 1, true), new THREE.MeshPhysicalMaterial({ color: 0xc8862a, roughness: 0.85, sheen: 0.6, sheenColor: new THREE.Color(0xffd080), side: THREE.DoubleSide }), 0, 1.12, 0, guide));
+  shade(mesh(g, wool, 0, 0, 0, avatar));
+  const sash = shade(mesh(new THREE.CylinderGeometry(0.255, 0.27, 0.16, 32, 1, true), new THREE.MeshPhysicalMaterial({ color: 0xc8862a, roughness: 0.85, sheen: 0.6, sheenColor: new THREE.Color(0xffd080), side: THREE.DoubleSide }), 0, 1.12, 0, avatar));
   sash.rotation.z = 0.55;
   // Folds over the shoulders and around the bent arms, hands resting together.
   const cuffs = std(0x842028,{roughness:.87});
   const skin = std(0xb88c68);
   for (const sign of [-1,1]) {
-    const arm = shade(mesh(new THREE.SphereGeometry(1,24,16),wool,.209*sign,1.106,.044,guide));
+    const arm = shade(mesh(new THREE.SphereGeometry(1,24,16),wool,.209*sign,1.106,.044,avatar));
     arm.scale.set(.093,.224,.112);
     arm.rotation.x=-.31;
-    const sleeve = shade(mesh(new THREE.SphereGeometry(1,24,16),cuffs,.161*sign,.979,.201,guide));
+    const sleeve = shade(mesh(new THREE.SphereGeometry(1,24,16),cuffs,.161*sign,.979,.201,avatar));
     sleeve.scale.set(.15,.088,.106);
     sleeve.rotation.y=sign*.51;
-    const hand=mesh(new THREE.SphereGeometry(1,18,14),skin,sign*.038,.993+sign*.019,.285,guide);
+    const hand=mesh(new THREE.SphereGeometry(1,18,14),skin,sign*.038,.993+sign*.019,.285,avatar);
     hand.scale.set(.083,.032,.045);
     hand.rotation.z=sign*.21;
-    mesh(new THREE.SphereGeometry(.019,10,10),skin,sign*.027,1.03,.305,guide).scale.set(1.5,1,.84);
+    mesh(new THREE.SphereGeometry(.019,10,10),skin,sign*.027,1.03,.305,avatar).scale.set(1.5,1,.84);
   }
   for (let i=0;i<3;i++){
-    const hem=mesh(new THREE.TorusGeometry(.219+i*.008,.022,8,48),cuffs,0,1.275-i*.041,0,guide);
+    const hem=mesh(new THREE.TorusGeometry(.219+i*.008,.022,8,48),cuffs,0,1.275-i*.041,0,avatar);
     hem.rotation.x=Math.PI/2; hem.rotation.y=.32;
   }
-  shade(mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.1, 12), std(0xb8906c, { roughness: 0.6 }), 0, 1.4, 0, guide));
-  makeHead(guide, 0, 1.54, 0);
+  shade(mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.1, 12), std(0xb8906c, { roughness: 0.6 }), 0, 1.4, 0, avatar));
+  makeHead(avatar, 0, 1.54, 0);
 })();
-const guideLight = new THREE.PointLight(0xffd8a0, 0.8, 4, 1.4);
-scene.add(guideLight);   // kept outside the guide: hiding the guide must not change how many lights there are
-const guideLightAt = new THREE.Vector3(-.28, 1.86, .68);
-const guideGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot, color: 0xffd8a0, transparent: true, opacity: 0.12, depthWrite: false, blending: THREE.AdditiveBlending }));
-guideGlow.scale.set(1.8, 2.4, 1);
-guideGlow.position.set(0, 1.0, 0);
-guide.add(guideGlow);
-guide.position.set(1.2, 0, 13.1);
-
-// You, in the robe from the first room: seen only in the mirrors (the camera sits inside the head).
-const avatar = guide.clone();
-avatar.children.slice().forEach(function (c) { if (c.isLight || c.isSprite) avatar.remove(c); });
 (function () {
   for (let i = 0; i < 30; i++) {
     const y = 0.3 + rnd() * 0.95, a = rnd() * Math.PI * 2, rr = 0.33 - (y - 0.3) * 0.08;
@@ -3038,7 +3005,9 @@ function step(dt, t, render) {
   } else if (crossing && crossing.t > 7.2) {
     guide.position.z = lerp(guide.position.z, 12.4, dt * 2);
   }
-  guide.position.y = Math.sin(t * 1.6) * 0.02;
+  // The landing is two centimetres above the interior floor.
+  guide.position.y = .02 * THREE.MathUtils.smoothstep(guide.position.z,11.25,11.45);
+  if (!still && guide.visible) stepGuide(dt);
 
   // camera: eased look, a slight sway when walking
   view.yaw = lerpAngle(view.yaw, player.yaw, Math.min(1, dt * 12));
