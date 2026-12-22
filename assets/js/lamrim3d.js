@@ -945,7 +945,7 @@ function ageAt(s) { return s < 0.06 ? 0 : s < 0.78 ? sstep(0, 1, (s - 0.06) / 0.
 (function () {
   wall([-5, -9], [5, -9], { h: 3.6, door: { w: 2, h: 2.6 }, dado: 0.6, t: 0.22 });
   const red = std(0x6e1e1a, { roughness: 0.6 });
-  [-1.08, 1.08].forEach(function (x) { shade(mesh(boxGeo(0.16, 2.7, 0.3), red, x, 1.35, -9)); });
+  [-1.07, 1.07].forEach(function (x) { shade(mesh(boxGeo(0.18, 2.7, 0.3), red, x, 1.35, -9)); });   // laps over the wall's cut edge
   shade(mesh(boxGeo(2.4, 0.18, 0.32), red, 0, 2.7, -9));
   shade(mesh(boxGeo(2.45, 0.04, 0.34), M.gold, 0, 2.8, -9));
 })();
@@ -967,7 +967,7 @@ slab(rect(-5, 5, -17.1, -8.9), 0.001, polished);
 const mrCeil = slab(rect(-5, 5, -17.1, -8.9), MR.h, M.ceil); mrCeil.castShadow = true;
 wall([-5, -9], [-5, -17], { h: MR.h, dado: 0.6, frieze: true });
 wall([5, -9], [5, -17], { h: MR.h, dado: 0.6, frieze: true });
-wall([-5, -17], [5, -17], { h: MR.h, door: { w: 1.9, h: 2.6 }, dado: 0.6, frieze: true });
+wall([-5, -17], [5, -17], { h: MR.h, door: { w: 2, h: 2.6 }, dado: 0.6, frieze: true });   // cut a little wider than the door frame's inner edge, so the two don't share a surface
 // coffered ceiling
 [-11, -13, -15].forEach(function (z) { shade(mesh(boxGeo(9.8, 0.22, 0.2), M.beam, 0, MR.h - 0.11, z)); });
 [-2.5, 0, 2.5].forEach(function (x) { shade(mesh(boxGeo(0.2, 0.18, 7.8), M.beam, x, MR.h - 0.09, MR.c)); });
@@ -1190,8 +1190,9 @@ const joyWin = new THREE.Group();
   joyWin.rotation.y = Math.atan2(dx, dz);        // local -x faces into the hall, local z runs along the wall
   scene.add(joyWin);
   const red = std(0x6e1e1a, { roughness: 0.6 }), fh = JOY.y1 - JOY.y0;
-  [-1, 1].forEach(function (s) { shade(mesh(boxGeo(0.34, fh + 0.2, 0.1), red, -0.04, (JOY.y0 + JOY.y1) / 2, s * (JOY.w / 2 + 0.05), joyWin)); });
-  shade(mesh(boxGeo(0.34, 0.1, JOY.w + 0.3), red, -0.04, JOY.y1 + 0.05, 0, joyWin));
+  // The frame laps a little over the wall's cut edges, so the two surfaces don't flicker.
+  [-1, 1].forEach(function (s) { shade(mesh(boxGeo(0.34, fh + 0.2, 0.11), red, -0.04, (JOY.y0 + JOY.y1) / 2, s * (JOY.w / 2 + 0.045), joyWin)); });
+  shade(mesh(boxGeo(0.34, 0.11, JOY.w + 0.3), red, -0.04, JOY.y1 + 0.045, 0, joyWin));
   shade(mesh(boxGeo(0.5, 0.06, JOY.w + 0.3), M.beam, -0.12, JOY.y0 + 0.03, 0, joyWin));
   for (let k = 1; k < 4; k++) shade(mesh(boxGeo(0.04, fh - .06, 0.025), M.beam, 0.02, (JOY.y0 + JOY.y1) / 2 + .03, -JOY.w / 2 + k * JOY.w / 4, joyWin));
   for (let k = 1; k < 5; k++) shade(mesh(boxGeo(0.032, 0.025, JOY.w), M.beam, 0.02, JOY.y0 + k * fh / 5, 0, joyWin));
@@ -1513,7 +1514,7 @@ const WIS = hexAt(330, 5.4);
 const diamond = new THREE.Group();
 (function wisdom() {
   const ped = new THREE.LatheGeometry([[0, 0], [0.3, 0], [0.3, 0.08], [0.22, 0.12], [0.17, 0.2], [0.15, 0.8], [0.2, 0.86], [0.26, 0.9], [0.26, 0.96], [0, 0.96]].map(function (p) { return new THREE.Vector2(p[0], p[1]); }), 32);
-  shade(mesh(ped, surface(T.stone, { roughness: 0.6, color: 0xd8d0c4 }), WIS[0], 0, WIS[1]));
+  shade(mesh(ped, surface(T.plaster, { roughness: 0.6, color: 0xd8d0c4 }), WIS[0], 0, WIS[1]));   // unjointed: block joints would wrap into wedges on the round top
   const velvet = new THREE.MeshPhysicalMaterial({ color: 0x1e2c5a, roughness: 0.9, sheen: 1, sheenColor: new THREE.Color(0x6a80c8), sheenRoughness: 0.5 });
   const cush = shade(mesh(new THREE.SphereGeometry(0.17, 24, 12), velvet, WIS[0], 1.0, WIS[1]));
   cush.scale.set(1, 0.32, 1);
@@ -2954,7 +2955,9 @@ function frame() {
 }
 // Keep the walk smooth on big screens and slower machines: if frames run slow for a couple
 // of seconds, draw at a slightly lower resolution; when there's headroom, sharpen again.
-const perf = { acc: 0, n: 0, pr: 0, max: 0 };
+// Some browsers hold the frame rate down themselves (a phone saving power, a busy tab). Then a
+// lower resolution buys nothing: if a step down didn't speed things up, it is taken back.
+const perf = { acc: 0, n: 0, pr: 0, max: 0, floor: 0.7, before: 0 };
 function adaptResolution(raw) {
   if (!perf.max) perf.pr = perf.max = renderer.getPixelRatio();
   if (raw > 0.25) return;                       // a hidden tab or a hiccup, not a trend
@@ -2963,7 +2966,11 @@ function adaptResolution(raw) {
   const avg = perf.acc / perf.n;
   perf.acc = perf.n = 0;
   let pr = perf.pr;
-  if (avg > 0.026) pr = Math.max(0.7, pr - 0.15);
+  if (perf.before) {
+    const helped = avg < perf.before * 0.93;
+    perf.before = 0;
+    if (!helped) { perf.floor = pr = Math.min(perf.max, pr + 0.15); }
+  } else if (avg > 0.026 && pr > perf.floor + 0.01) { perf.before = avg; pr = Math.max(perf.floor, pr - 0.15); }
   else if (avg < 0.015) pr = Math.min(perf.max, pr + 0.1);
   if (Math.abs(pr - perf.pr) > 0.01) { perf.pr = pr; renderer.setPixelRatio(pr); resize(); }
 }

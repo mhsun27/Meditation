@@ -62,7 +62,7 @@ button.addEventListener('click', async () => {
   updateMeter('Loading scenery');
   try {
     // Start the largest dependency in parallel with the scene module.
-    const engine = Promise.all([import('./lamrim3d.js?v=5'), import('three')]);
+    const engine = Promise.all([import('./lamrim3d.js?v=6'), import('three')]);
     data.images = Promise.all(names.map(async name => {
       const image = await loadImage(name);
       decoded++;
