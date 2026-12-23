@@ -11,7 +11,7 @@
 <link rel="preload" as="image" media="(orientation: landscape)" href="assets/img/lamrim/temple.avif" fetchpriority="high">
 <script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="assets/css/style.css">
-<link rel="stylesheet" href="assets/css/lamrim.css?v=4">
+<link rel="stylesheet" href="assets/css/lamrim.css?v=5">
 <!-- One local copy of Three.js and the addons used here. Nothing fetches it until Begin. -->
 <script type="importmap">
 {
@@ -50,6 +50,7 @@
   <div class="lr-words" id="lr-words"></div>
 
   <div class="lr-toast mono" id="lr-toast" role="status"></div>
+  <button class="lr-pill mono" id="lr-close" title="Close the walk" aria-label="Close the walk">✕</button>
 
   <div class="lr-hud lr-bottom">
     <button class="lr-pill mono" id="lr-view" aria-pressed="false">Hide text</button>
@@ -103,7 +104,7 @@
 
 
 <script src="assets/js/site.js"></script>
-<script src="assets/js/lamrim-data.js"></script>
+<script src="assets/js/lamrim-data.js?v=2"></script>
 <script>
 // Text that works with or without WebGL: intro, credit and the full path as a list.
 (function () {
@@ -122,7 +123,7 @@
   });
 })();
 </script>
-<script type="module" src="assets/js/lamrim-start.js?v=6"></script>
+<script type="module" src="assets/js/lamrim-start.js?v=7"></script>
 <script data-goatcounter="https://minghao.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 <script>
 const viewButton = document.getElementById('lr-view');

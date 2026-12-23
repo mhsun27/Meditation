@@ -77,7 +77,7 @@ window.LAMRIM = {
     },
     {
       id: 'patience', room: 'great', scope: 'Great scope · the six perfections', verse: 'Verse 8',
-      title: 'Not getting angry',
+      title: 'Patience',
       body: ['A still pool edged with moss. Anger is one of the most destructive emotions, because a moment of it can wipe out much of the good we have done. Patience means catching anger before it carries us away, so the mind stays as clear as this water.']
     },
     {

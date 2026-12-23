@@ -1,4 +1,4 @@
-import { sanctuary } from './lamrim-sanctuary.js';
+import { sanctuary } from './lamrim-sanctuary.js?v=2';
 // Close-range geometry, fabrics and light for the first three rooms.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';

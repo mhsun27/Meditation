@@ -50,7 +50,8 @@ async function prepare(points, phase) {
 }
 
 function hallway() {
-  return Promise.all(['gathering','homestead','town','blossoms'].map(loadImage));
+  // The first two windows look onto 3D scenes, so only the last two need pictures.
+  return Promise.all([null,null,'town','blossoms'].map(name => name && loadImage(name)));
 }
 
 button.addEventListener('click', async () => {
@@ -62,7 +63,7 @@ button.addEventListener('click', async () => {
   updateMeter('Loading scenery');
   try {
     // Start the largest dependency in parallel with the scene module.
-    const engine = Promise.all([import('./lamrim3d.js?v=6'), import('three')]);
+    const engine = Promise.all([import('./lamrim3d.js?v=7'), import('three')]);
     data.images = Promise.all(names.map(async name => {
       const image = await loadImage(name);
       decoded++;
@@ -78,7 +79,6 @@ button.addEventListener('click', async () => {
     }
     await begin();
     if (!resumedViews) setHallViews(await hallway());
-    setHallViews(await Promise.all(['empty','weathered'].map(loadImage)), true);
   } catch (error) {
     console.error('Unable to start Lam Rim', error);
     meter.hidden = true;

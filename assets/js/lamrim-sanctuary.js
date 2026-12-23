@@ -328,7 +328,7 @@ export function sanctuary({scene,mesh,shade,art,T,M,seeded,low,softDot,pointLigh
   }
 
   function highKite(win){
-    if(!meadow)return ()=>{};
+    if(!meadow||win.userData.views3d)return ()=>{};   // the 3D meadow has a kite of its own
     // Slim bamboo spars, a curved paper sail and a free fluttering tail in front
     // of the distant meadow. They stay outside the depth of the window reveal.
     const air=group(.41,0,0,-PI/2,win);
@@ -363,6 +363,7 @@ export function sanctuary({scene,mesh,shade,art,T,M,seeded,low,softDot,pointLigh
     const lapis=lit(0x285977,{map:onyx,roughness:.32,envMap,envMapIntensity:.34});
     const pearl=lit(0xfaf0df,{map:onyx,roughness:.29,emissive:0x37332d});
     const rays=new THREE.MeshBasicMaterial({color:0xbce6ff,side:THREE.DoubleSide,transparent:true,opacity:.19,depthWrite:false});
+    const AR=1.3;                          // the arches reach the column's axis
     for(let i=0;i<16;i++){
       const a=i*PI/8;
       const g=group(6.49*cos(a),0,6.49*sin(a),-PI/2-a,hall);
@@ -380,21 +381,26 @@ export function sanctuary({scene,mesh,shade,art,T,M,seeded,low,softDot,pointLigh
         oval(f,gold,0,4.38,.192,.015,.095,.012).rotation.x=.23;
       }
       shadow(col,0,.014,0,.96,.96);
-      // Ornamental tracery above unobstructed mountain views.
+      // An impost on each column: the arches of both bays spring from it, so no rib ends in mid-air.
+      turn(col,pearl,0,3.02,0,[[.134,0],[.15,.05],[.215,.17],[.215,.2],[0,.2]]);
+      frieze(col,lapis,0,3.3,0,.2,.16);
+      for(const y of [3.22,3.38])rim(col,gilt,0,y,0,.203,.011);
+      turn(col,pearl,0,3.38,0,[[.2,0],[.2,.03],[.15,.1],[.136,.16],[0,.16]]);
+      // Pointed arches above unobstructed mountain views, with slim mouldings on the inner edge.
       for(const s of signs){
-        for(const [r,d,m] of [[1.16,.055,pearl],[1.087,.012,gilt],[1.02,.012,lapis]]){
+        for(const [r,d,m] of [[AR,.055,pearl],[AR-.062,.014,gilt],[AR-.09,.012,lapis]]){
           const path=[];
           for(let j=0;j<=16;j++){
             const v=j/16;
-            path.push([s*r*(1-v*v),3.27+1.34*(v*.85+.15*pow(v,4)),.053]);
+            path.push([s*r*(1-v*v),3.27+1.34*(v*.85+.15*pow(v,4)),.053-.1*(1-v)*(1-v)]);
           }
           arc(g,path,d,m);
         }
-        const fan=clothSurface(16,10,(u,v)=>[s*1.16*(1-u*u),3.27+1.34*(u*.85+.15*pow(u,4))+v*(1.56-1.34*(u*.85+.15*pow(u,4))),.035]);
+        const fan=clothSurface(16,10,(u,v)=>[s*Math.min(1.16,AR*(1-u*u)),3.27+1.34*(u*.85+.15*pow(u,4))+v*(1.56-1.34*(u*.85+.15*pow(u,4))),.035]);
         mesh(fan,rays,0,0,0,g);
         for(let k=0;k<4;k++){
           const u=.23+.17*k, h=3.27+1.34*(u*.85+.15*pow(u,4));
-          box(g,gilt,s*1.16*(1-u*u),(4.8+h)/2,.053,.012,4.8-h,.012);
+          box(g,gilt,s*AR*(1-u*u),(4.8+h)/2,.053,.017,4.8-h,.017);
         }
       }
       oval(g,gilt,0,4.613,.057,.07,.115,.046);

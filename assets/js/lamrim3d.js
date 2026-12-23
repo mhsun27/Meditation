@@ -16,9 +16,10 @@ import * as TX from './lamrim-textures.js?v=4';
 
 // Canvases we paint pixel by pixel stay in ordinary memory; left to the browser they can be
 // moved onto the GPU between frames, which makes painting them many times slower.
-import { interiors } from './lamrim-interiors.js';
+import { interiors } from './lamrim-interiors.js?v=2';
 import { artwork, scenery } from './lamrim-art.js';
 import { dressTeachers } from './lamrim-teacher.js';
+import { windowViews } from './lamrim-views.js?v=1';
 const CPU2D = { willReadFrequently: true };
 
 const DATA = window.LAMRIM;
@@ -1209,6 +1210,8 @@ if(art[11]){
   joyView.position.set(.68,1.87,0);
   joyView.scale.set(.895,.76,1);
 }
+joyWin.userData.views3d=true;
+joyView.visible=false;                 // the meadow is built in 3D further on
 const waft=rooms.greatHall(joyWin);
 const joySun = new THREE.SpotLight(0xffe0b0, 0, 16, 0.36, 0.5, 1.2);
 joySun.position.copy(joyWin.localToWorld(new THREE.Vector3(6.5, 6.2, -1.2)));
@@ -2368,8 +2371,12 @@ const views = WIN.z.map((z,i) => {
   const opening=mesh(new THREE.PlaneGeometry(1.27,1.68),material,-2.107,1.65,z,outside);
   opening.rotation.y=Math.PI/2;
   opening.renderOrder=-4;
+  opening.visible=i>1;                   // the first two windows look onto 3D scenes instead
   return uniforms;
 });
+performance.mark('lamrim-views-0');
+const scenes3d = windowViews({ outside, scene, joyWin, hallWin: { x: -2.1, z: WIN.z, w: WIN.w, y0: WIN.y0, y1: WIN.y1 }, joy: JOY, garden: art[7], meadow: art[11], low: COARSE, seeded });
+performance.measure('lamrim-views', 'lamrim-views-0');
 
 // Keep the original image until its matching later version is ready. The two
 // versions share the projection, so there is no movement in the lattice.
@@ -2428,6 +2435,7 @@ function updateOutside(t) {
     u.age.value=age;
     u.change.value=sstep(.62,.76,age);
   });
+  scenes3d.hall(still ? 0 : t, views[0].age.value, views[0].change.value, views[1].age.value, views[1].change.value);
   windowPetals(still ? 0 : t);
   // the reflection: only when you stand at the last window
   const near = Math.abs(view.pz - reflection.z) < 0.9 && view.px < 0.9;
@@ -2932,12 +2940,12 @@ const clock = new THREE.Clock();
 const view = { yaw: 0, pitch: 0, px: 0, pz: 0, speed: 0, phase: 0 };
 let viewTick = 0;
 // Suspend GPU work when the reader scrolls down to the written path.
-let inView = true, framePending = false;
+let inView = true, framePending = false, paused = false;
 if ('IntersectionObserver' in window) {
   const observer = new IntersectionObserver(([entry]) => {
     if (entry.isIntersecting === inView) return;
     inView = entry.isIntersecting;
-    if (inView && started && !framePending) queueFrame();
+    if (inView && started && !paused && !framePending) queueFrame();
   });
   observer.observe(stage);
 }
@@ -2947,7 +2955,7 @@ function queueFrame() {
 }
 function frame() {
   framePending = false;
-  if (!inView) return;
+  if (!inView || paused) return;
   const raw = clock.getDelta();
   // Resizing clears the drawing buffer. Do it before rendering the next frame.
   adaptResolution(raw);
@@ -3143,6 +3151,7 @@ function step(dt, t, render) {
   smoke.points.geometry.attributes.position.needsUpdate = true;
   smoke.points.material.opacity = 0.002 + smoke.lit * 0.006;
   waft(t,smoke.lit);
+  scenes3d.meadow(still ? 0 : t, player.z < -15.5 && player.z > -36);
   incenseLight.intensity = 0.4 + smoke.lit * 1.2;
   emberGlow.material.opacity = 0.1 + smoke.lit * 0.35 + Math.sin(t * 4) * 0.05;
   incenseTips.forEach(function (g, i) { g.material.opacity = (0.15 + smoke.lit * 0.85) * (0.8 + 0.2 * Math.sin(t * 3 + i * 1.7)); });
@@ -3312,6 +3321,35 @@ document.getElementById('lr-reset').addEventListener('click', function () {
   if (!window.confirm('Begin the walk again from the forest?')) return;
   try { localStorage.removeItem(STORE_KEY); } catch (e) {}
   location.reload();
+});
+
+// Close the walk: back to the opening page, with the place kept for "Continue the walk".
+document.getElementById('lr-close').addEventListener('click', function () {
+  if (paused) return;
+  paused = true;
+  auto = null;
+  for (const k in keys) keys[k] = false;
+  save();
+  document.body.classList.remove('walking');
+  hud.start.hidden = false;
+  hud.start.offsetWidth;                                  // let the fade run from hidden
+  hud.start.classList.remove('gone');
+  document.getElementById('lr-loading').hidden = true;
+  const again = document.getElementById('lr-begin');
+  again.textContent = 'Continue the walk';
+  again.hidden = false; again.disabled = false;
+  again.addEventListener('click', function () {
+    paused = false;
+    again.hidden = true;
+    document.body.classList.add('walking');
+    hud.start.classList.add('gone');
+    setTimeout(function () { if (!paused) hud.start.hidden = true; }, 900);
+    canvas.focus({ preventScroll: true });
+    lastZone = '';
+    clock.getDelta();
+    if (!framePending) queueFrame();
+  }, { once: true });
+  again.focus({ preventScroll: true });
 });
 
 load();

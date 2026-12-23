@@ -77,7 +77,8 @@
 .lr-source summary::-webkit-details-marker{display:none}
 .lr-source[open] .lr-credit{display:block;font:italic 18px/1.3 var(--serif);padding:16px;margin:0 0 6px;background:#09111fef;color:#fff5e6}
 @media(max-width:890px){.lr-start .lr-source{display:none}}
-body:not(.walking) :is(.lr-hud,.lr-joy,.lr-chapter){visibility:hidden}
+body:not(.walking) :is(.lr-hud,.lr-joy,.lr-chapter,#lr-close){visibility:hidden}
+#lr-close{position:absolute;z-index:3;top:max(16px,env(safe-area-inset-top));right:var(--gutter);font:15px/1 Georgia;padding:10px 13px}
 .lr-pill{opacity:1;background:#071323b8;border-color:#ffefcc61;font-size:12px}
 #lr-guide{background:#f9e6c4;color:#151a22}
 #lr-guide:hover{background:#ffefd6}
